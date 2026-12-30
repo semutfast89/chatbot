@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
+<title>Chatbot AI</title>
+<style>
+:root{color-scheme:light;--bg:#f1f4f4;--teks:#15201e;--ai:#fff;--utama:#0f6b5c}
+:root.gelap{color-scheme:dark;--bg:#101615;--teks:#e7eeec;--ai:#1d2826}
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--teks)}
+header,footer,#atur{display:flex;gap:6px;padding:8px;flex-wrap:wrap;width:100%;max-width:800px;margin:0 auto}
+footer{flex-wrap:nowrap;align-items:flex-end}
+button,select,textarea{font:inherit;border:0;border-radius:10px;padding:8px 12px;background:var(--ai);color:var(--teks)}
+button,.utama{cursor:pointer;background:var(--utama);color:#fff}
+#daftar{flex:1;min-width:0}
+#atur select{flex:1}
+#atur[hidden]{display:none}
+#chat{flex:1;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:10px;width:100%;max-width:800px;margin:0 auto}
+.p{max-width:88%;padding:10px 14px;border-radius:14px;background:var(--ai);align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
+.saya{align-self:flex-end;background:var(--utama);color:#fff}
+pre{overflow-x:auto;background:#0d1117;color:#e6edf3;padding:10px;border-radius:8px;white-space:pre}
+code{font-family:monospace}
+.kecil{display:block;font-size:12px;opacity:.7;margin-top:6px}
+.salin{font-size:12px;padding:2px 8px;margin-top:6px}
+img{max-width:160px;display:block;border-radius:8px}
+textarea{flex:1;min-width:0;resize:none;max-height:120px}
+</style></head><body>
+<header>
+<select id="daftar" aria-label="Riwayat chat"></select>
+<button id="baru">Baru</button><button id="hapus">Hapus</button><button id="menu" aria-label="Pengaturan">⚙</button>
+</header>
+<div id="atur" hidden>
+<select id="gaya" aria-label="Karakter AI"><option value="">Asisten</option><option value="Jadilah guru sabar. Jelaskan langkah demi langkah dengan contoh sederhana.">Guru</option><option value="Jawab santai dan akrab seperti teman, singkat saja.">Santai</option><option value="Kamu penulis cerita pendek yang kreatif.">Penulis cerita</option><option value="Kamu asisten pemrograman. Berikan kode lengkap dan penjelasan singkat.">Programmer</option></select>
+<select id="model" aria-label="Model"><option value="gemini-3.5-flash-lite">Cepat</option><option value="gemini-3.8-flash">Lebih pintar</option><option value="gemini-3.1-flash-lite">Cadangan</option></select>
+<select id="warna" aria-label="Warna"><option value="#0f6b5c">Hijau</option><option value="#1d4ed8">Biru</option><option value="#7c3aed">Ungu</option><option value="#be185d">Merah muda</option></select>
+<button id="tema">Gelap/Terang</button><button id="kunci">API key</button>
+</div>
+<div id="chat"></div>
+<footer>
+<button id="lampir" aria-label="Lampirkan gambar">📷</button><input id="file" type="file" accept="image/*" hidden>
+<textarea id="pesan" rows="1" placeholder="Tulis pesan..."></textarea>
+<button id="kirim">Kirim</button>
+</footer>
+<script>
+const $=id=>document.getElementById(id);
+const ambil=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const simpan=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let kunci='';try{kunci=localStorage.getItem('kunci')||''}catch(e){}
+let chats=ambil('chats',[]), aktif, gambar=null, henti=null;
+const set=ambil('set',{gaya:'',model:'gemini-3.5-flash-lite',warna:'#0f6b5c',gelap:matchMedia('(prefers-color-scheme:dark)').matches});
+
+function terap(){document.documentElement.classList.toggle('gelap',set.gelap);document.documentElement.style.setProperty('--utama',set.warna);for(const k of['gaya','model','warna'])$(k).value=set[k];simpan('set',set)}
+function format(t){
+  const e=t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  return e.split('```').map((x,i)=>i%2?'<pre><code>'+x.replace(/^[\w+-]*\n/,'')+'</code></pre>':x.replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/^#+ (.*)$/gm,'<b>$1</b>').replace(/^\* /gm,'• ')).join('');
+}
+function salin(t){
+  const cadang=()=>{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove()};
+  navigator.clipboard?navigator.clipboard.writeText(t).catch(cadang):cadang();
+}
+function isi(d,t,ket){
+  d.innerHTML=format(t);
+  if(ket){const s=document.createElement('span');s.className='kecil';s.textContent=ket;d.appendChild(s)}
+  const b=document.createElement('button');b.className='salin';b.textContent='Salin';b.onclick=()=>{salin(t);b.textContent='Tersalin'};d.appendChild(b);
+}
+function balon(saya){const d=document.createElement('div');d.className='p'+(saya?' saya':'');$('chat').appendChild(d);return d}
+function bawah(){$('chat').scrollTop=$('chat').scrollHeight}
+function tampil(){
+  $('daftar').innerHTML='';
+  for(const c of chats){const o=new Option(c.judul,c.id);$('daftar').add(o)}
+  $('daftar').value=aktif.id;$('chat').innerHTML='';
+  for(const m of aktif.pesan){const t=m.parts.map(p=>p.text||'').join(''),d=balon(m.role==='user');m.role==='user'?d.textContent=t:isi(d,t)}
+  if(!aktif.pesan.length)balon().textContent=kunci?'Halo! Mau ngobrol apa hari ini?':'Buka ⚙ lalu tekan API key untuk mulai.';
+  bawah();
+}
+function baru(){
+  if(!chats.length||chats[0].pesan.length)chats.unshift({id:String(Date.now()),judul:'Chat baru',pesan:[]});
+  aktif=chats[0];tampil();
+}
+function rekam(){simpan('chats',chats.slice(0,30).map(c=>({...c,pesan:c.pesan.map(m=>({role:m.role,parts:m.parts.map(p=>p.inlineData?{text:'[gambar] '}:{text:p.text||''})}))})))}
+
+async function kirim(){
+  if(henti){henti.abort();return}
+  const t=$('pesan').value.trim();if(!t&&!gambar)return;
+  if(!kunci){$('atur').hidden=false;alert('Masukkan API key dulu lewat tombol API key.');return}
+  if(!aktif.pesan.length){$('chat').innerHTML='';aktif.judul=(t||'Gambar').slice(0,30)}
+  const parts=[];if(gambar)parts.push({inlineData:{mimeType:'image/jpeg',data:gambar.split(',')[1]}});
+  parts.push({text:t||'Jelaskan gambar ini.'});
+  const saya={role:'user',parts},u=balon(true);u.textContent=parts.at(-1).text;
+  if(gambar){const i=new Image();i.src=gambar;u.prepend(i)}
+  $('pesan').value='';gambar=null;$('lampir').textContent='📷';
+  const d=balon();d.textContent='Sedang mengetik...';bawah();
+  henti=new AbortController();$('kirim').textContent='Stop';
+  for(const id of['daftar','baru','hapus'])$(id).disabled=true;
+  let teks='',awal=0,model;const mulai=performance.now();
+  try{
+    const body={contents:[...aktif.pesan,saya]};
+    if(set.gaya)body.systemInstruction={parts:[{text:set.gaya}]};
+    let r;
+    for(model of new Set([set.model,'gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3.8-flash'])){
+      r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':streamGenerateContent?alt=sse',{method:'POST',signal:henti.signal,headers:{'Content-Type':'application/json','x-goog-api-key':kunci},body:JSON.stringify(body)});
+      if(r.ok||![429,500,503].includes(r.status))break;
+    }
+    if(!r.ok)throw new Error((await r.json()).error.message);
+    const baca=r.body.getReader(),dek=new TextDecoder();let sisa='';
+    while(true){
+      const{value,done}=await baca.read();if(done)break;
+      sisa+=dek.decode(value,{stream:true});const baris=sisa.split('\n');sisa=baris.pop();
+      for(const x of baris)if(x.startsWith('data: '))for(const p of JSON.parse(x.slice(6)).candidates?.[0]?.content?.parts||[])if(!p.thought)teks+=p.text||'';
+      if(teks){awal=awal||(performance.now()-mulai)/1000;d.innerHTML=format(teks);bawah()}
+    }
+    if(!teks)throw new Error('Tidak ada jawaban, coba lagi.');
+    isi(d,teks,model+' | '+awal.toFixed(1)+' dtk');
+    aktif.pesan.push(saya,{role:'model',parts:[{text:teks}]});rekam();
+  }catch(e){
+    if(e.name==='AbortError'&&teks){isi(d,teks,'dihentikan');aktif.pesan.push(saya,{role:'model',parts:[{text:teks}]});rekam()}
+    else{d.textContent=e.name==='AbortError'?'Dihentikan.':'Terjadi kesalahan: '+e.message;$('pesan').value=t}
+  }
+  henti=null;$('kirim').textContent='Kirim';
+  for(const id of['daftar','baru','hapus'])$(id).disabled=false;
+  const o=$('daftar').selectedOptions[0];if(o)o.text=aktif.judul;else tampil();
+}
+
+$('kirim').onclick=kirim;
+$('pesan').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&matchMedia('(pointer:fine)').matches){e.preventDefault();if(!henti)kirim()}};
+$('baru').onclick=baru;
+$('daftar').onchange=()=>{aktif=chats.find(c=>c.id===$('daftar').value);tampil()};
+$('hapus').onclick=()=>{if(!confirm('Hapus chat ini?'))return;chats=chats.filter(c=>c!==aktif);if(chats.length){aktif=chats[0];tampil()}else baru();rekam()};
+$('menu').onclick=()=>$('atur').hidden=!$('atur').hidden;
+for(const k of['gaya','model','warna'])$(k).onchange=()=>{set[k]=$(k).value;terap()};
+$('tema').onclick=()=>{set.gelap=!set.gelap;terap()};
+$('kunci').onclick=()=>{const k=prompt('Tempel API key Gemini:');if(k&&k.trim()){kunci=k.trim();try{localStorage.setItem('kunci',kunci)}catch(e){}tampil()}};
+$('lampir').onclick=()=>$('file').click();
+$('file').onchange=()=>{
+  const f=$('file').files[0];if(!f)return;const i=new Image();
+  i.onload=()=>{const s=Math.min(1,1024/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);gambar=c.toDataURL('image/jpeg',.8);$('lampir').textContent='✅';URL.revokeObjectURL(i.src);$('file').value=''};
+  i.src=URL.createObjectURL(f);
+};
+terap();aktif=chats[0];aktif?tampil():baru();
+</script></body></html>
